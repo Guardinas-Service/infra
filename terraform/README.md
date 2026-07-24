@@ -56,6 +56,15 @@ terraform apply -var-file=envs/dev/dev.tfvars
   values post-apply (console/CLI) without Terraform reverting them.
 - Pin the Calico version in `modules/k3s-cluster/templates/server.sh.tftpl`.
 
+## Accepted risk: dev IP restriction is Cloudflare-Access-only
+
+App Runner's public endpoint can't be locked to Cloudflare's IPs with an AWS
+Security Group (see `modules/backend-service/main.tf`). Reviewed 2026-07-24 and
+deliberately accepted: for a solo relaunch, Cloudflare Access on `dev.<domain>`/
+`dev-api.<domain>` is sufficient protection. The `cloudflare_origin` SG in
+`backend-service` is kept as an unused building block in case this is later
+revisited (e.g. if the App Runner URL ever leaks) by moving to Fargate+ALB.
+
 ## Known `# TODO: verify` spots (uncertain provider schemas)
 
 Grep for `TODO: verify` — the main ones are the Neon/Upstash resource attributes,
