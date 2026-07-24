@@ -1,0 +1,52 @@
+#!/bin/bash
+set -euxo pipefail
+
+###############################################################################
+# K3s SERVER bootstrap with Calico CNI.
+#
+# Verified approach (K3s docs — docs.k3s.io/installation/network-options):
+#   * --flannel-backend=none disables the bundled Flannel CNI.
+#   * --disable-network-policy disables K3s's built-in network-policy controller
+#     so it does not conflict with Calico's own policy engine.
+#   * Traefik is left ENABLED (K3s default) — we do NOT pass --disable=traefik.
+#   * cluster-cidr must match the Calico IP pool CIDR configured below.
+#
+# TODO: pin CALICO_VERSION to a release you've validated against your K3s
+# version before applying (https://github.com/projectcalico/calico/releases).
+###############################################################################
+
+CALICO_VERSION="v3.28.0"
+CLUSTER_CIDR="${cluster_cidr}"
+
+# Install K3s server without Flannel; Calico will provide pod networking.
+curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="server \
+  --flannel-backend=none \
+  --disable-network-policy \
+  --cluster-cidr=$CLUSTER_CIDR \
+  --write-kubeconfig-mode=644" \
+  K3S_TOKEN="${k3s_token}" sh -
+
+# Wait for the API server to come up (kubectl available via k3s).
+until k3s kubectl get nodes >/dev/null 2>&1; do
+  echo "waiting for k3s api..."
+  sleep 5
+done
+
+# Install the Tigera/Calico operator.
+k3s kubectl create -f "https://raw.githubusercontent.com/projectcalico/calico/$CALICO_VERSION/manifests/tigera-operator.yaml"
+
+# Configure Calico's default IP pool to match the K3s cluster-cidr.
+cat <<EOF | k3s kubectl create -f -
+apiVersion: operator.tigera.io/v1
+kind: Installation
+metadata:
+  name: default
+spec:
+  calicoNetwork:
+    ipPools:
+      - blockSize: 26
+        cidr: $CLUSTER_CIDR
+        encapsulation: VXLAN
+        natOutgoing: Enabled
+        nodeSelector: all()
+EOF

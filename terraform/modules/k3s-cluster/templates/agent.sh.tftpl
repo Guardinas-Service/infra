@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euxo pipefail
+
+###############################################################################
+# K3s AGENT bootstrap. Joins the server using the shared token.
+# The CNI (Calico) is deployed cluster-wide by the server, so agents only need
+# to register — no per-node CNI install here.
+###############################################################################
+
+curl -sfL https://get.k3s.io | \
+  K3S_URL="${server_url}" \
+  K3S_TOKEN="${k3s_token}" \
+  sh -
