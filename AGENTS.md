@@ -17,7 +17,7 @@ GitOps repository for **BeeGuardians**, a hybrid-cloud Kubernetes infrastructure
 |---|---|
 | `onpremise-cluster/` (all of it: Harbor, Jenkins, PostgreSQL, Rook-Ceph, Vault, on-prem monitoring) | The on-prem VM cluster it targets no longer exists |
 | Nebula VPN (hybrid overlay network) | Only existed to bridge on-prem ↔ cloud; no longer needed once everything is single-cloud |
-| Jenkins CI | Replaced by GitHub Actions (already proven in `Guaridnas-wargames/.github/workflows/deploy.yaml` — same pattern, extended to backend/frontend) |
+| Jenkins CI | Replaced by GitHub Actions (already proven in `Guardians-wargames/.github/workflows/deploy.yaml` — same pattern, extended to backend/frontend) |
 | Harbor image registry (+ its Rook-Ceph-backed storage) | Replaced by Amazon ECR private repos (already used for wargame images) — includes built-in vulnerability scanning, no self-hosted storage needed |
 | Vault | Replaced by AWS SSM Parameter Store (free, standard tier) — no unseal/HA burden, and no per-secret charge unlike Secrets Manager |
 | Rook-Ceph | Only existed to turn raw VM disks into distributed storage; irrelevant once nothing is self-hosted on raw EC2 disks at that scale |
@@ -71,7 +71,7 @@ Since the previous setup routed frontend+backend on one host via `/` and `/api` 
 ### Keep as-is
 - **Wargame pod-per-user model via Fabric8** — core product feature, unchanged; only what it targets (K3s instead of the old hybrid cluster) and how that cluster is provisioned changes.
 - **Amazon S3** — unchanged (wargame zips, uploads).
-- **`Guaridnas-wargames/.github/workflows/deploy.yaml`** — unchanged, already the pattern being extended to backend/frontend.
+- **`Guardians-wargames/.github/workflows/deploy.yaml`** — unchanged, already the pattern being extended to backend/frontend.
 
 ### New target architecture
 
@@ -117,7 +117,7 @@ graph LR
     DEV[Developer push] --> GH[GitHub repo]
     GH -- "Guardians-backend" --> GHA1["GitHub Actions:<br/>build → push ECR → deploy App Runner/Fargate"]
     GH -- "Guardians-frontend" --> GHA2["GitHub Actions:<br/>build → deploy Cloudflare Pages"]
-    GH -- "Guaridnas-wargames (existing, unchanged)" --> GHA3[GitHub Actions]
+    GH -- "Guardians-wargames (existing, unchanged)" --> GHA3[GitHub Actions]
     GHA3 --> ECR3[(Amazon ECR public)]
     GHA3 --> S3W[(S3 wargame_zips)]
     GH -- "Guardians-Infra (K3s config changes)" --> GHA4["GitHub Actions:<br/>terraform apply / kubectl apply<br/>(no ArgoCD)"]
