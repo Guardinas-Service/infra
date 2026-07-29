@@ -141,7 +141,7 @@ Dev IP 제한은 **Cloudflare Access (Zero Trust)**로 구현하고, AWS 측 오
 - [ ] CORS/쿠키 설정 — 프론트엔드가 Cloudflare Pages 별도 origin으로 이동
 - [ ] 프론트엔드 API base URL을 `api.도메인.com`으로 변경
 - [ ] `KubernetesPodAdapter.createWargamePod`에 resource `requests`/`limits` 추가
-- [ ] `withIngressClassName("nginx")` → `"traefik"` 변경
+- [x] `withIngressClassName("nginx")` → `"traefik"` 변경 (완료 2026-07-29)
 - [ ] K3s에 Calico 설치 후 `NetworkPolicy` 격리 실제 검증
 - [ ] 레거시 디렉터리(`onpremise-cluster/`, `cloud-cluster/`, `argocd-apps/`)는 대체 인프라가 라이브된 뒤에만 제거
 

@@ -132,7 +132,7 @@ graph LR
 - [ ] Decide Supabase vs Neon based on actual usage-gap pattern (steady vs bursty/seasonal).
 - [ ] Scope the Cloudflare WAF rule set to exclude wargame pod hostnames/paths explicitly, and decide whether the paid WAF/LB tier is worth it yet vs. free-plan baseline protection.
 - [ ] Add resource `requests`/`limits` to `createWargamePod` in `KubernetesPodAdapter.java` (currently unset).
-- [ ] Change `withIngressClassName("nginx")` → `"traefik"` in `KubernetesPodAdapter.java`.
+- [x] Change `withIngressClassName("nginx")` → `"traefik"` in `KubernetesPodAdapter.java`. (Done 2026-07-29 — both wargame and Kali pod Ingresses now use `traefik`.)
 - [ ] Set up K3s with Calico (not default Flannel) and verify `NetworkPolicy` actually isolates Kali pods post-migration (don't assume — test it).
 - [ ] Remove `onpremise-cluster/`, `cloud-cluster/backend/`, `cloud-cluster/frontend/`, `cloud-cluster/nginx-ingress/`, and `argocd-apps/` only after the replacement (App Runner/Fargate, Cloudflare Pages, K3s+Terraform) is actually live — don't delete before the replacement works, to avoid a gap with nothing serving traffic.
 - [ ] This AGENTS.md's "Purpose" section above and the workspace root `../AGENTS.md` diagrams still describe the **old** design — update both once the migration actually ships, not before.
