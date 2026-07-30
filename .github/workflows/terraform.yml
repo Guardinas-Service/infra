@@ -1,0 +1,183 @@
+name: Terraform (plan & apply)
+
+# Plan runs for BOTH environments on any PR touching terraform/** — safe, never
+# applies. Apply is per-environment and only runs on a push to the branch that
+# owns that environment's state (main -> prod, dev -> dev), mirroring the
+# push-branch convention already used in Guardians-backend/-frontend's workflows.
+#
+# Terraform apply here creates real, billed cloud resources (AWS App Runner,
+# ECR, EC2/K3s, Cloudflare Pages/Access, Neon, Upstash) — each apply job runs
+# under a GitHub Environment (`terraform-dev` / `terraform-prod`) so you can
+# require a manual reviewer approval before it executes. Create those two
+# Environments under repo Settings -> Environments and add required reviewers
+# there; this workflow only requests the gate, it does not configure it.
+#
+# Prerequisites this workflow assumes already exist (see terraform/README.md
+# "What you MUST fill in before this could ever apply"):
+#   - The S3 state bucket + DynamoDB lock table referenced by envs/*/backend.hcl.
+#   - An IAM role for GitHub OIDC (secrets.AWS_TERRAFORM_ROLE_ARN) with a trust
+#     policy allowing this repo, and permissions for every resource type the
+#     modules create (App Runner, ECR, IAM, SSM, EC2/VPC, security groups).
+#     Terraform can't create the very role used to authenticate itself, so this
+#     one has to be bootstrapped by hand once, outside Terraform.
+#   - Cloudflare/Neon/Upstash API tokens as repo (or environment) secrets.
+on:
+  pull_request:
+    paths:
+      - "terraform/**"
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - "terraform/**"
+
+env:
+  TF_VERSION: "1.9.5"
+  TF_IN_AUTOMATION: "true"
+  AWS_REGION: ap-northeast-2
+
+jobs:
+  # ---------------------------------------------------------------------
+  # Plan-only, both environments. Runs on every PR that touches terraform/**.
+  # No apply, no environment gate — safe to run automatically.
+  # ---------------------------------------------------------------------
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, prod]
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform fmt (check only)
+        run: terraform fmt -check -recursive
+
+      - name: terraform init (${{ matrix.environment }})
+        run: terraform init -backend-config=envs/${{ matrix.environment }}/backend.hcl
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          UPSTASH_EMAIL: ${{ secrets.UPSTASH_EMAIL }}
+          UPSTASH_API_KEY: ${{ secrets.UPSTASH_API_KEY }}
+
+      - name: terraform validate
+        run: terraform validate
+
+      - name: terraform plan (${{ matrix.environment }})
+        run: terraform plan -var-file=envs/${{ matrix.environment }}/${{ matrix.environment }}.tfvars -input=false -no-color
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          UPSTASH_EMAIL: ${{ secrets.UPSTASH_EMAIL }}
+          UPSTASH_API_KEY: ${{ secrets.UPSTASH_API_KEY }}
+
+  # ---------------------------------------------------------------------
+  # Apply — dev environment. Triggered by a push to `dev`. Gated by the
+  # `terraform-dev` GitHub Environment (add required reviewers there).
+  # ---------------------------------------------------------------------
+  apply-dev:
+    if: github.event_name == 'push' && github.ref_name == 'dev'
+    runs-on: ubuntu-latest
+    environment: terraform-dev
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init (dev)
+        run: terraform init -backend-config=envs/dev/backend.hcl
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          UPSTASH_EMAIL: ${{ secrets.UPSTASH_EMAIL }}
+          UPSTASH_API_KEY: ${{ secrets.UPSTASH_API_KEY }}
+
+      - name: terraform apply (dev)
+        run: terraform apply -var-file=envs/dev/dev.tfvars -input=false -auto-approve -no-color
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          UPSTASH_EMAIL: ${{ secrets.UPSTASH_EMAIL }}
+          UPSTASH_API_KEY: ${{ secrets.UPSTASH_API_KEY }}
+
+  # ---------------------------------------------------------------------
+  # Apply — prod environment. Triggered by a push to `main`. Gated by the
+  # `terraform-prod` GitHub Environment (add required reviewers there).
+  # ---------------------------------------------------------------------
+  apply-prod:
+    if: github.event_name == 'push' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    environment: terraform-prod
+    permissions:
+      id-token: write
+      contents: read
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: terraform init (prod)
+        run: terraform init -backend-config=envs/prod/backend.hcl
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          UPSTASH_EMAIL: ${{ secrets.UPSTASH_EMAIL }}
+          UPSTASH_API_KEY: ${{ secrets.UPSTASH_API_KEY }}
+
+      - name: terraform apply (prod)
+        run: terraform apply -var-file=envs/prod/prod.tfvars -input=false -auto-approve -no-color
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          UPSTASH_EMAIL: ${{ secrets.UPSTASH_EMAIL }}
+          UPSTASH_API_KEY: ${{ secrets.UPSTASH_API_KEY }}

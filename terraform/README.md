@@ -70,3 +70,16 @@ revisited (e.g. if the App Runner URL ever leaks) by moving to Fargate+ALB.
 Grep for `TODO: verify` — the main ones are the Neon/Upstash resource attributes,
 `cloudflare_pages_project` / `cloudflare_pages_domain`, and the Cloudflare Access
 resource names (v4 vs the `cloudflare_zero_trust_*` aliases).
+
+## CI: `../.github/workflows/terraform.yml`
+
+- Every PR touching `terraform/**` runs `fmt -check` + `validate` + `plan` for
+  **both** dev and prod — plan-only, no credentials risk beyond read access.
+- `apply` runs per-environment on push to the branch that owns that env's state
+  (`dev` branch → dev apply, `main` → prod apply), each gated by a GitHub
+  Environment (`terraform-dev` / `terraform-prod`) — create those under repo
+  Settings → Environments and add required reviewers, otherwise pushes to
+  `main`/`dev` will auto-apply real infrastructure changes with no human gate.
+- Needs `secrets.AWS_TERRAFORM_ROLE_ARN` (OIDC role, bootstrapped by hand — see
+  "What you MUST fill in" above) plus `CLOUDFLARE_API_TOKEN`, `NEON_API_KEY`,
+  `UPSTASH_EMAIL`, `UPSTASH_API_KEY`.
