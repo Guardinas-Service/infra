@@ -4,11 +4,11 @@
 # Guardians-Infra
 
 ## Purpose
-GitOps repository for **BeeGuardians**, a hybrid-cloud Kubernetes infrastructure for a security-training platform. ArgoCD watches this repo and syncs its manifests to two clusters: a **cloud cluster** (AWS EC2-hosted, running the Spring Boot backend, React frontend, and nginx ingress) and an **on-premise cluster** (VM-hosted, running Harbor registry, Jenkins CI, Prometheus/Grafana monitoring, PostgreSQL, Redis, Vault, and Rook-Ceph storage). All infrastructure changes are made by editing YAML/Helm files here and letting ArgoCD apply them — there is no manual `kubectl apply` workflow in normal operation.
+Infrastructure-as-code repository for **BeeGuardians**, a security-training platform, currently mid-migration to a cloud-only architecture. The old hybrid GitOps design (ArgoCD syncing an on-prem VM cluster running Harbor/Jenkins/Vault/Rook-Ceph plus an AWS cloud cluster running the backend/frontend/nginx-ingress) was **removed from this repo on 2026-07-30** — the on-prem hardware it targeted no longer exists, it was confirmed to be carrying zero live traffic at removal time, and nothing here currently applies to a running cluster. `terraform/` (see "Target Architecture" below) is the only infrastructure this repo describes going forward.
 
 ## Target Architecture — Cloud-Only Cost Optimization (DRAFT, not yet implemented)
 
-**Status: planning only.** Nothing below has been applied yet. This is a project that was previously paused (not a live production system) and is now being solo-relaunched, so this section is the full migration plan as of 2026-07-24 — the manifests described in "Current architecture" above (Purpose section) are the old design being replaced, not something currently serving real traffic.
+**Status: planning only.** Nothing below has been applied yet — no Terraform `apply` has ever been run (no `.tfstate`), no AWS account resources exist, no domain has been purchased. This is a project that was previously paused (not a live production system) and is now being solo-relaunched, so this section is the full migration plan as of 2026-07-24.
 
 **Why**: the original hybrid design (on-prem VMs + cloud) existed to save money by offloading stateful/heavy services onto free/owned hardware. That hardware is gone, and re-creating it (e.g. on a spare laptop) reintroduces the same VPN/reliability/complexity cost without the "free hardware" upside — so the plan is cloud-only, but split across two very different workloads: a low-traffic stateless backend (doesn't need K8s at all) and a K8s-dependent wargame pod system (the one thing that genuinely needs a Kubernetes API for Fabric8 to create per-user pods dynamically).
 
@@ -136,8 +136,8 @@ graph LR
 - [x] `Guardians-backend`/`Guardians-frontend` GitHub Actions deploy workflows (build → ECR → App Runner; build → Cloudflare Pages). (Done 2026-07-24 in `d9b5bed` — see each repo's `.github/workflows/deploy.yml`. Frontend's `VITE_API_BASE_URL` is already wired per-branch to `api.도메인.com`/`dev-api.도메인.com`, so the earlier checklist item about updating the frontend's API base URL is also effectively done, modulo swapping in the real domain.)
 - [x] `Guardians-Infra` GitHub Actions workflow for `terraform plan`/`apply`. (Added 2026-07-30, `.github/workflows/terraform.yml` — plan runs on any PR touching `terraform/**` for both envs; apply is per-environment, gated behind `terraform-dev`/`terraform-prod` GitHub Environments so a human has to approve before real cloud resources get created/changed. Those two Environments still need to be created under repo Settings, with reviewers assigned, before the gate does anything.)
 - [ ] Set up K3s with Calico (not default Flannel) and verify `NetworkPolicy` actually isolates Kali pods post-migration (don't assume — test it).
-- [ ] Remove `onpremise-cluster/`, `cloud-cluster/backend/`, `cloud-cluster/frontend/`, `cloud-cluster/nginx-ingress/`, and `argocd-apps/` only after the replacement (App Runner/Fargate, Cloudflare Pages, K3s+Terraform) is actually live — don't delete before the replacement works, to avoid a gap with nothing serving traffic.
-- [ ] This AGENTS.md's "Purpose" section above and the workspace root `../AGENTS.md` diagrams still describe the **old** design — update both once the migration actually ships, not before.
+- [x] Remove `onpremise-cluster/`, `cloud-cluster/backend/`, `cloud-cluster/frontend/`, `cloud-cluster/nginx-ingress/`, and `argocd-apps/`. (Done 2026-07-30 — user explicitly confirmed the old on-prem/ArgoCD-managed infra was already carrying zero live traffic, so this didn't need to wait for the new infra to go live first. `Guardians-backend`/`Guardians-frontend`'s `Jenkinsfile`s were removed in the same pass, superseded by each repo's `.github/workflows/deploy.yml`.)
+- [x] This AGENTS.md's "Purpose" section above and the workspace root `../AGENTS.md` diagrams described the **old** design — this file's Purpose section was updated 2026-07-30 alongside the directory removal; the workspace root `../AGENTS.md` diagrams (CI/CD & GitOps pipeline, system architecture) still need the same treatment.
 
 ### Rough cost estimate (monthly, low-traffic solo project)
 Ballpark only — actual cost depends on region, exact instance/task sizing, and real usage; treat as a planning number, not a quote.
@@ -170,37 +170,30 @@ Biggest lever already pulled: **avoiding EKS's flat ~$0.10/hr (~$73/month) contr
 
 | Directory | Purpose |
 | --- | --- |
-| [argocd-apps/](argocd-apps/AGENTS.md) | ArgoCD `Application`/Kustomization manifests that point ArgoCD at the other directories in this repo |
-| [cloud-cluster/](cloud-cluster/AGENTS.md) | Manifests deployed to the AWS-hosted cloud cluster: backend, frontend, nginx-ingress |
-| [onpremise-cluster/](onpremise-cluster/AGENTS.md) | Manifests deployed to the on-premise cluster: Harbor, Jenkins, monitoring, PostgreSQL, Rook-Ceph, Vault |
+| [terraform/](terraform/README.md) | Cloud-only infra IaC (draft, not yet applied) — `k3s-cluster`, `backend-service`, `data-stores`, `dns`, `dev-access` modules; see "Target Architecture" above |
+| [.github/workflows/](.github/workflows/terraform.yml) | `terraform plan`/`apply` CI, gated per-environment behind GitHub Environments |
+
+`argocd-apps/`, `cloud-cluster/`, and `onpremise-cluster/` (the old hybrid ArgoCD/on-prem design) were removed 2026-07-30 — see git history before that date if you need to reference the old manifests.
 
 ## For AI Agents
 
 ### Working In This Directory
-- This is a **GitOps source of truth** — ArgoCD auto-syncs (`prune: true`, `selfHeal: true` on most Applications), so any manifest committed to the tracked branch (`dev` for most apps, `feat/monitoring` for the monitoring app) is applied to a live cluster. Treat edits as production changes, not drafts.
-- Namespaces, node hostnames (e.g. `guardians3`–`guardians7`), and internal service DNS names (e.g. `postgres.ns-db.svc.cluster.local`) are real cluster topology — don't rename them without checking what depends on them.
-- Several files in this tree contain plaintext credentials, tokens, or private keys committed directly to Git (see the harbor chart's `values.yaml`, the jobservice `secret.yaml`'s base64 dockerconfigjson, and various exporter Deployments). Never add new plaintext secrets; prefer Kubernetes `Secret` objects sourced from a vault/CI pipeline, and flag existing ones rather than propagating the pattern.
+- This repo no longer has a live GitOps target — there is no ArgoCD, no on-prem cluster, no AWS cloud cluster serving traffic today. `terraform/` is a draft skeleton (see "What you MUST fill in" in `terraform/README.md`); nothing here is currently applied anywhere.
+- Namespaces and internal service DNS names referenced inside `terraform/modules/k3s-cluster/` describe the *future* wargame-only K3s cluster, not any currently-running infrastructure.
 
 ### Testing Requirements
-- Validate YAML syntax before committing: `kubectl apply --dry-run=client -f <file>` (requires a kubeconfig, or use `--dry-run=client -f - < file` against any cluster with the right CRDs installed for ArgoCD/Rook-Ceph/Prometheus Operator resources).
-- For the Harbor Helm chart under `onpremise-cluster/harbor/`, use `helm lint` and `helm template` (see that directory's AGENTS.md).
-- For `kustomization.yaml`-driven directories (`argocd-apps/monitoring-app/`, `onpremise-cluster/monitoring/`, `onpremise-cluster/rook-ceph/`), validate with `kustomize build .` or `kubectl kustomize .`.
-- There is no CI pipeline in this repo for infra validation — ArgoCD's own sync/health status after a merge is the practical test.
+- For `terraform/`: `terraform fmt -check -recursive` and `terraform validate` (see `terraform/README.md` and `.github/workflows/terraform.yml` for the full CI flow, including per-environment `plan`).
+- There is no other infra content in this repo to validate.
 
 ### Common Patterns
-- Every ArgoCD `Application` manifest (`argocd-apps/*.yaml`) points `spec.source.path` at a directory in this repo and `spec.destination` at one of the two clusters; `syncPolicy.automated` with `prune`/`selfHeal` is the norm.
-- Cloud-cluster workloads follow `deployment.yaml` + `service.yaml` (+ `-dev` variants for the dev environment) per app.
-- On-premise workloads mix raw manifests (Jenkins, PostgreSQL, Vault, monitoring) with a full upstream-derived Helm chart (Harbor).
+- Terraform modules follow the standard `main.tf`/`variables.tf`/`outputs.tf`/`versions.tf` layout; `envs/{prod,dev}/` hold per-environment `.tfvars` + backend config, keeping state isolated.
 
 ## Dependencies
 
 ### Internal
-- `argocd-apps/` targets `cloud-cluster/` and `onpremise-cluster/` by relative path — keep directory renames in sync across both.
+None — `terraform/` modules are wired together via `terraform/main.tf`, not cross-directory references.
 
 ### External
-- ArgoCD (GitOps controller, out-of-repo)
-- Helm v3 (for the Harbor chart)
-- Prometheus Operator CRDs (`ServiceMonitor`) — used throughout `onpremise-cluster/monitoring/`
-- Rook-Ceph operator CRDs (`CephCluster`) — used in `onpremise-cluster/rook-ceph/`
+- Terraform >= 1.6.0; providers: `hashicorp/aws`, `cloudflare/cloudflare` (v4), `kislerdm/neon`, `upstash/upstash`, `hashicorp/random` (see `terraform/providers.tf`).
 
 <!-- MANUAL: Any manually added notes below this line are preserved on regeneration -->

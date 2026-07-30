@@ -100,12 +100,10 @@ Guardians-Infra/
 ├── terraform/            # 클라우드 온리 인프라 IaC (draft skeleton)
 │   ├── envs/{dev,prod}/  # 환경별 state 분리
 │   └── modules/          # backend-service, data-stores, dev-access, dns, k3s-cluster
-├── argocd-apps/          # (레거시) ArgoCD Application 매니페스트 — 제거 예정
-├── cloud-cluster/        # (레거시) 클라우드 K8s 클러스터 매니페스트 — 제거 예정
-└── onpremise-cluster/    # (레거시) 온프레미스 K8s 클러스터 매니페스트 — 제거 예정
+└── .github/workflows/    # terraform plan/apply CI
 ```
 
-`argocd-apps/`, `cloud-cluster/`, `onpremise-cluster/`는 대체(App Runner/Fargate, Cloudflare Pages, K3s+Terraform)가 실제로 라이브가 된 이후에만 제거합니다 — 트래픽을 받는 것이 아무것도 없는 공백 구간을 만들지 않기 위함입니다.
+레거시 `argocd-apps/`, `cloud-cluster/`, `onpremise-cluster/`(ArgoCD/Harbor/Jenkins/Vault/Rook-Ceph 등 옛 하이브리드 설계)는 **2026-07-30 삭제 완료**했습니다. 원래는 대체 인프라가 라이브된 뒤에만 지우려 했지만, 삭제 시점에 이미 트래픽이 전혀 없는 죽은 인프라임을 확인하고 앞당겨 제거했습니다. 예전 매니페스트가 필요하면 그 시점 이전 git 히스토리를 참고하세요.
 
 ---
 
@@ -143,7 +141,7 @@ Dev IP 제한은 **Cloudflare Access (Zero Trust)**로 구현하고, AWS 측 오
 - [ ] `KubernetesPodAdapter.createWargamePod`에 resource `requests`/`limits` 추가
 - [x] `withIngressClassName("nginx")` → `"traefik"` 변경 (완료 2026-07-29)
 - [ ] K3s에 Calico 설치 후 `NetworkPolicy` 격리 실제 검증
-- [ ] 레거시 디렉터리(`onpremise-cluster/`, `cloud-cluster/`, `argocd-apps/`)는 대체 인프라가 라이브된 뒤에만 제거
+- [x] 레거시 디렉터리(`onpremise-cluster/`, `cloud-cluster/`, `argocd-apps/`) 제거 (완료 2026-07-30 — 죽은 인프라임을 확인 후 앞당겨 삭제)
 
 ---
 
